@@ -261,6 +261,7 @@ function applyOps_(ss, ops) {
     switch (op.op) {
       case 'upsertTx': upsertTx_(ss, op.tx, touched); break;
       case 'deleteTx': deleteTx_(ss, op.id, touched); break;
+      case 'importTx': importTx_(ss, op.txs || [], touched); break;
       case 'setAccounts': writeAccounts_(ss, op.accounts || []); bump_('accounts'); derived = true; break;
       case 'setCategories': writeCategories_(ss, op.categories || []); bump_('categories'); break;
       case 'setSettings':
@@ -288,16 +289,47 @@ function upsertTx_(ss, tx, touched) {
   var sh = ensureMonthTab_(ss, key);
   var row = findRow_(sh, tx.id);
   if (!row) removeEverywhere_(ss, tx.id, touched);
-  var type = tx.type === 'income' ? 'Income' : tx.type === 'transfer' ? 'Transfer' : 'Expense';
-  var vals = [[
-    tx.date, type, type === 'Transfer' ? '' : (tx.category || ''), type === 'Transfer' ? '' : (tx.sub || ''),
-    tx.account || '', Math.abs(Number(tx.amount) || 0),
-    tx.note || '', type === 'Transfer' ? (tx.toAccount || '') : '', tx.desc || '', tx.by || '', tx.id, Date.now()
-  ]];
   if (!row) row = Math.max(sh.getLastRow(), HEAD_ROW) + 1;
   if (row > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), 50);
-  sh.getRange(row, 1, 1, NCOL).setValues(vals);
+  sh.getRange(row, 1, 1, NCOL).setValues([rowOf_(tx, Date.now())]);
   touched[key] = true;
+}
+
+/** One Sheet row for a transaction, in column order. */
+function rowOf_(tx, updated) {
+  var type = tx.type === 'income' ? 'Income' : tx.type === 'transfer' ? 'Transfer' : 'Expense';
+  return [
+    tx.date, type, type === 'Transfer' ? '' : (tx.category || ''), type === 'Transfer' ? '' : (tx.sub || ''),
+    tx.account || '', Math.abs(Number(tx.amount) || 0),
+    tx.note || '', type === 'Transfer' ? (tx.toAccount || '') : '', tx.desc || '', tx.by || '', tx.id, updated
+  ];
+}
+
+/** Adds many transactions at once (used to bring in history). Rows whose ID is already there are skipped. */
+function importTx_(ss, txs, touched) {
+  var byMonth = {};
+  txs.forEach(function (tx) {
+    if (!tx || !tx.id || !/^\d{4}-\d{2}-\d{2}$/.test(tx.date || '')) return;
+    var k = tx.date.slice(0, 7);
+    (byMonth[k] = byMonth[k] || []).push(tx);
+  });
+  Object.keys(byMonth).sort().forEach(function (key) {
+    var sh = ensureMonthTab_(ss, key);
+    var last = sh.getLastRow();
+    var have = {};
+    if (last >= FIRST) {
+      sh.getRange(FIRST, COL.id, last - FIRST + 1, 1).getValues().forEach(function (r) { if (r[0]) have[r[0]] = true; });
+    }
+    var rows = byMonth[key]
+      .filter(function (tx) { return !have[tx.id]; })
+      .map(function (tx) { return rowOf_(tx, Number(tx.updated) || Date.now()); });
+    if (!rows.length) return;
+    var start = Math.max(last, HEAD_ROW) + 1;
+    var short = start + rows.length - 1 - sh.getMaxRows();
+    if (short > 0) sh.insertRowsAfter(sh.getMaxRows(), short + 20);
+    sh.getRange(start, 1, rows.length, NCOL).setValues(rows);
+    touched[key] = true;
+  });
 }
 
 function deleteTx_(ss, id, touched) {
