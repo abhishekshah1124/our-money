@@ -121,7 +121,7 @@ defPage(
       <p class="hint">Paste the setup link for your Google Sheet. Both phones use the same link, so everything you and Nirja add shows up for each other.</p>
       <textarea class="fdesc" data-inp="connCode" rows="3" placeholder="Paste the link here" autocomplete="off" autocapitalize="off" spellcheck="false">${esc(p.code || '')}</textarea>
       <div class="fbtns"><button class="save" data-act="connSave">${S.conn ? 'Use this link instead' : 'Connect'}</button></div>
-      ${S.conn ? '<button class="wide ghost danger" data-act="connOff">Unlink this phone</button>' : ''}
+      ${S.conn ? '<button class="wide ghost" data-act="connCopy">Copy the setup link</button><p class="hint">Paste it on the other phone, or here after adding the app to the Home Screen.</p><button class="wide ghost danger" data-act="connOff">Unlink this phone</button>' : ''}
     </main>`,
   { typing: true }
 );
@@ -218,6 +218,11 @@ on({
     flush();
     toast('Connecting…');
     syncNow().then((ok) => { toast(ok ? 'Linked to the Google Sheet' : 'Could not reach the Sheet. Check the link.'); render(); });
+  },
+  connCopy() {
+    const code = btoa(`${S.conn.url}|${S.conn.key}`).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    const link = `${location.origin}${location.pathname}#c=${code}`;
+    navigator.clipboard.writeText(link).then(() => toast('Setup link copied'), () => toast('Could not copy'));
   },
   connOff() {
     confirmBox('Unlink this phone from the Google Sheet? Nothing is deleted from the Sheet.', 'Unlink', () => { disconnect(); render(); });
