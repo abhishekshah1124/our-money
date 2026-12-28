@@ -102,6 +102,12 @@ http
         return send(res, 200, { ok: true });
       }
       if (url.pathname === '/sheet') return send(res, 200, JSON.stringify(db, null, 2));
+      if (url.pathname === '/go') {
+        // Opens the real app with the private setup link, without the link being typed anywhere.
+        const link = (await readFile(join(ROOT, '..', 'private', 'setup-link.txt'), 'utf8')).trim();
+        res.writeHead(302, { Location: link });
+        return res.end();
+      }
       let p = normalize(decodeURIComponent(url.pathname));
       if (p.endsWith('/')) p += 'index.html';
       const file = join(ROOT, p);
