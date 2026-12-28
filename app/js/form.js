@@ -2,7 +2,7 @@
 // calculator keypad, the category grid, the account grid and a date picker.
 
 import { $, $$, esc, icon, money, calc, niceDate, today, addMonths, monthLabel } from './util.js';
-import { S, saveTx, removeTx, cats, allTx, setSettings } from './store.js';
+import { S, saveTx, removeTx, cats, catObj, allTx, setSettings } from './store.js';
 import { ui, defPage, on, onInput, render, push, pop, swap, closeSheet, confirmBox, toast, afterRender } from './shell.js';
 import { monthGrid } from './parts.js';
 import { syncSoon } from './sync.js';
@@ -11,7 +11,7 @@ const TITLES = { income: 'Income', expense: 'Expense', transfer: 'Transfer' };
 
 function blank(over = {}) {
   return {
-    id: '', type: 'expense', date: today(), expr: '', category: '', account: '', toAccount: '', note: '', desc: '', by: '',
+    id: '', type: 'expense', date: today(), expr: '', category: '', sub: '', account: '', toAccount: '', note: '', desc: '', by: '',
     active: 'amount', isNew: true, calMonth: (over.date || today()).slice(0, 7), ...over,
   };
 }
@@ -33,7 +33,7 @@ defPage(
     const f = p.f;
     const isT = f.type === 'transfer';
     const row = (key, label, value, placeholder = '') =>
-      `<button class="frow ${f.active === key ? 'on' : ''}" data-act="fField" data-f="${key}"><label>${label}</label><span class="fval ${value ? '' : 'ph'}">${value || placeholder}</span></button>`;
+      `<button class="frow ${f.active === key || (key === 'category' && f.active === 'sub') ? 'on' : ''}" data-act="fField" data-f="${key}"><label>${label}</label><span class="fval ${value ? '' : 'ph'}">${value || placeholder}</span></button>`;
     const amtText = amountText(f);
     return `<header class="bar">
         <button class="ib" data-act="back">${icon('back')}</button>
@@ -49,7 +49,7 @@ defPage(
       <main class="scroll form">
         ${row('date', 'Date', niceDate(f.date))}
         ${row('amount', 'Amount', amtText, '')}
-        ${isT ? row('account', 'From', esc(f.account)) : row('category', 'Category', esc(f.category))}
+        ${isT ? row('account', 'From', esc(f.account)) : row('category', 'Category', esc(f.category) + (f.sub ? '/' + esc(f.sub) : ''))}
         ${isT ? row('toAccount', 'To', esc(f.toAccount)) : row('account', 'Account', esc(f.account))}
         <label class="frow ${f.active === 'note' ? 'on' : ''}"><span class="flabel">Note</span>
           <input id="fnote" data-inp="fNote" type="text" value="${esc(f.note)}" autocomplete="off" enterkeyhint="done"></label>
@@ -75,7 +75,7 @@ const amountText = (f) => {
   return esc(S.settings.currency ? S.settings.currency + ' ' : '') + esc(prettyExpr(f.expr));
 };
 let shownPanel = '';
-const panelOpen = (f) => ['amount', 'category', 'account', 'toAccount', 'date'].includes(f.active);
+const panelOpen = (f) => ['amount', 'category', 'sub', 'account', 'toAccount', 'date'].includes(f.active);
 const prettyExpr = (e) => {
   const [a, b] = e.split('.');
   const head = Number(a || 0).toLocaleString(S.settings.grouping || 'en-US');
@@ -85,9 +85,9 @@ const prettyExpr = (e) => {
 function panel(f) {
   const head = (t, extra = '') => `<div class="panel-h"><span>${t}</span><span class="grow"></span>${extra}<button data-act="fClose">${icon('close')}</button></div>`;
   if (f.active === 'amount') {
-    const keys = ['÷', '×', '−', '+', '7', '8', '9', '⌫', '4', '5', '6', 'C', '1', '2', '3', '=', '00', '0', '.', 'Done'];
+    const keys = ['+', '−', '×', '÷', '7', '8', '9', '=', '4', '5', '6', '.', '1', '2', '3', '⌫', '', '0', '', 'OK'];
     return `${head('Amount')}<div class="keys">${keys
-      .map((k) => `<button class="${/[÷×−+=C]/.test(k) ? 'op' : ''} ${k === 'Done' ? 'done' : ''}" data-act="fKey" data-k="${k}">${k === '⌫' ? icon('backspace') : k}</button>`)
+      .map((k) => (k ? `<button class="${/[÷×−+=]/.test(k) ? 'op' : ''} ${k === 'OK' ? 'done' : ''}" data-act="fKey" data-k="${k}">${k === '⌫' ? icon('backspace') : k}</button>` : '<span></span>'))
       .join('')}</div>`;
   }
   if (f.active === 'category') {
@@ -95,6 +95,13 @@ function panel(f) {
     return `${head('Category', `<button data-act="fEditCats" title="Edit">${icon('edit')}</button>`)}<div class="grid">${list
       .map((c) => `<button class="${f.category === c.name ? 'on' : ''}" data-act="fPick" data-f="category" data-v="${esc(c.name)}"><span class="g-ic">${c.icon || ''}</span>${esc(c.name)}</button>`)
       .join('')}</div>`;
+  }
+  if (f.active === 'sub') {
+    const c = catObj(f.type, f.category);
+    return `${head(esc(f.category), `<button class="txt" data-act="fField" data-f="category">All categories</button>`)}<div class="grid">
+      <button class="${f.sub ? '' : 'on'}" data-act="fPick" data-f="sub" data-v="">${esc(f.category)} only</button>${(c ? c.subs || [] : [])
+        .map((x) => `<button class="${f.sub === x ? 'on' : ''}" data-act="fPick" data-f="sub" data-v="${esc(x)}">${esc(x)}</button>`)
+        .join('')}</div>`;
   }
   if (f.active === 'account' || f.active === 'toAccount') {
     return `${head(f.type === 'transfer' ? (f.active === 'account' ? 'From' : 'To') : 'Accounts', `<button data-act="fEditAccs" title="Edit">${icon('edit')}</button>`)}<div class="grid">${S.accounts
@@ -176,6 +183,7 @@ on({
     if (f.type === el.dataset.t) return;
     f.type = el.dataset.t;
     f.category = '';
+    f.sub = '';
     if (f.isNew && amountOf(f) > 0) f.active = flow(f)[1];
     render();
   },
@@ -185,9 +193,8 @@ on({
     const f = cur();
     const k = el.dataset.k;
     let e = f.expr;
-    if (k === 'Done') { const v = calc(e); f.expr = v ? String(v) : ''; advance(f, 'amount'); return render(); }
+    if (k === 'OK') { const v = calc(e); f.expr = v ? String(v) : ''; advance(f, 'amount'); return render(); }
     if (k === '=') { const v = calc(e); e = v ? String(v) : ''; }
-    else if (k === 'C') e = '';
     else if (k === '⌫') e = e.slice(0, -1);
     else if (/[÷×−+]/.test(k)) { if (e && !/[÷×−+]$/.test(e)) e += k; else if (e) e = e.slice(0, -1) + k; }
     else if (k === '.') { const last = e.split(/[÷×−+]/).pop(); if (!last.includes('.')) e += last ? '.' : '0.'; }
@@ -197,7 +204,6 @@ on({
       if (dec !== undefined && dec.length + k.length > 2) return;
       if (last.replace('.', '').length + k.length > 12) return;
       if (last === '0') e = e.slice(0, -1);
-      if (k === '00' && !last) return;
       e += k;
     }
     f.expr = e;
@@ -206,7 +212,18 @@ on({
     out.innerHTML = amountText(f);
     out.classList.toggle('ph', !f.expr);
   },
-  fPick(el) { const f = cur(); f[el.dataset.f] = el.dataset.v; advance(f, el.dataset.f); render(); },
+  fPick(el) {
+    const f = cur();
+    const field = el.dataset.f;
+    f[field] = el.dataset.v;
+    if (field === 'category') {
+      f.sub = '';
+      const c = catObj(f.type, f.category);
+      if (c && c.subs && c.subs.length) { f.active = 'sub'; return render(); }
+    }
+    advance(f, field === 'sub' ? 'category' : field);
+    render();
+  },
   fCal(el) { const f = cur(); f.calMonth = addMonths(f.calMonth, Number(el.dataset.d)); render(); },
   fToday() { const f = cur(); f.date = today(); f.calMonth = f.date.slice(0, 7); f.active = ''; render(); },
   fDate(el) { const f = cur(); f.date = el.dataset.date; f.active = f.isNew && !amountOf(f) ? 'amount' : ''; render(); },
@@ -215,7 +232,7 @@ on({
     const t = S.tx[el.dataset.id];
     if (!t) return;
     f.note = t.note;
-    if (!f.category) f.category = t.category;
+    if (!f.category) { f.category = t.category; f.sub = t.sub || ''; }
     if (!f.account) f.account = t.account;
     if (!f.toAccount) f.toAccount = t.toAccount;
     if (!amountOf(f)) f.expr = String(t.amount);
@@ -241,7 +258,7 @@ on({
   },
   fStar() {
     const f = cur();
-    const b = { type: f.type, category: f.category, account: f.account, toAccount: f.toAccount, amount: amountOf(f), note: f.note };
+    const b = { type: f.type, category: f.category, sub: f.sub, account: f.account, toAccount: f.toAccount, amount: amountOf(f), note: f.note };
     if (!b.account && !b.category && !b.note) return toast('Fill in the details first');
     setSettings({ bookmarks: [...(S.settings.bookmarks || []), b] });
     syncSoon();

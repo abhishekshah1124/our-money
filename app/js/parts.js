@@ -15,7 +15,7 @@ export function txRow(t, forAccount) {
     if (forAccount) cls = t.toAccount === forAccount ? 'inc' : 'exp';
   } else {
     const ic = catIcon(t.type, t.category);
-    cat = `${ic ? ic + ' ' : ''}${esc(t.category || 'Uncategorised')}`;
+    cat = `${ic ? ic + ' ' : ''}${esc(t.category || 'Uncategorised')}${t.sub ? `<small>${esc(t.sub)}</small>` : ''}`;
     sub = esc(t.account);
   }
   const who = t.by && t.by !== S.me ? ` · ${esc(t.by)}` : '';

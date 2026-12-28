@@ -9,8 +9,8 @@
  * `setup` prepares the tabs and runs by itself on the first request from a phone.
  */
 
-var NCOL = 11;
-var COL = { date: 1, type: 2, cat: 3, acc: 4, amt: 5, note: 6, to: 7, desc: 8, by: 9, id: 10, upd: 11 };
+var NCOL = 12;
+var COL = { date: 1, type: 2, cat: 3, sub: 4, acc: 5, amt: 6, note: 7, to: 8, desc: 9, by: 10, id: 11, upd: 12 };
 var HEAD_ROW = 2;
 var FIRST = 3;
 var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -26,12 +26,12 @@ var DEFAULT_ACCOUNTS = [
   ['Card', 'Card', 0]
 ];
 var DEFAULT_CATEGORIES = [
-  ['Expense', 'Food', '🍜', ''], ['Expense', 'Social Life', '👫', ''], ['Expense', 'Pets', '🐶', ''],
-  ['Expense', 'Transport', '🚖', ''], ['Expense', 'Culture', '🖼️', ''], ['Expense', 'Household', '🪑', ''],
-  ['Expense', 'Apparel', '🧥', ''], ['Expense', 'Beauty', '💄', ''], ['Expense', 'Health', '🧘', ''],
-  ['Expense', 'Education', '📙', ''], ['Expense', 'Gift', '🎁', ''], ['Expense', 'Other', '📦', ''],
-  ['Income', 'Allowance', '🤑', ''], ['Income', 'Salary', '💰', ''], ['Income', 'Petty cash', '💵', ''],
-  ['Income', 'Bonus', '🏅', ''], ['Income', 'Other', '💎', '']
+  ['Expense', 'Food', '🍜', '', ''], ['Expense', 'Social Life', '👫', '', ''], ['Expense', 'Pets', '🐶', '', ''],
+  ['Expense', 'Transport', '🚖', '', ''], ['Expense', 'Culture', '🖼️', '', ''], ['Expense', 'Household', '🪑', '', ''],
+  ['Expense', 'Apparel', '🧥', '', ''], ['Expense', 'Beauty', '💄', '', ''], ['Expense', 'Health', '🧘', '', ''],
+  ['Expense', 'Education', '📙', '', ''], ['Expense', 'Gift', '🎁', '', ''], ['Expense', 'Other', '📦', '', ''],
+  ['Income', 'Allowance', '🤑', '', ''], ['Income', 'Salary', '💰', '', ''], ['Income', 'Petty cash', '💵', '', ''],
+  ['Income', 'Bonus', '🏅', '', ''], ['Income', 'Other', '💎', '', '']
 ];
 
 /* ------------------------------------------------------------------ menu */
@@ -191,6 +191,7 @@ function readTab_(sh, fixIds) {
       date: date,
       type: normType_(r[COL.type - 1], to),
       category: String(r[COL.cat - 1] || '').trim(),
+      sub: String(r[COL.sub - 1] || '').trim(),
       account: String(r[COL.acc - 1] || '').trim(),
       amount: amt,
       note: String(r[COL.note - 1] || ''),
@@ -289,7 +290,8 @@ function upsertTx_(ss, tx, touched) {
   if (!row) removeEverywhere_(ss, tx.id, touched);
   var type = tx.type === 'income' ? 'Income' : tx.type === 'transfer' ? 'Transfer' : 'Expense';
   var vals = [[
-    tx.date, type, type === 'Transfer' ? '' : (tx.category || ''), tx.account || '', Math.abs(Number(tx.amount) || 0),
+    tx.date, type, type === 'Transfer' ? '' : (tx.category || ''), type === 'Transfer' ? '' : (tx.sub || ''),
+    tx.account || '', Math.abs(Number(tx.amount) || 0),
     tx.note || '', type === 'Transfer' ? (tx.toAccount || '') : '', tx.desc || '', tx.by || '', tx.id, Date.now()
   ]];
   if (!row) row = Math.max(sh.getLastRow(), HEAD_ROW) + 1;
@@ -373,14 +375,15 @@ function writeAccounts_(ss, list) {
 function readCategories_(ss) {
   var sh = ss.getSheetByName(T_CAT);
   if (!sh || sh.getLastRow() < 2) return [];
-  return sh.getRange(2, 1, sh.getLastRow() - 1, 4).getValues()
+  return sh.getRange(2, 1, sh.getLastRow() - 1, 5).getValues()
     .filter(function (r) { return String(r[1]).trim(); })
     .map(function (r) {
       return {
         type: String(r[0]).trim().toLowerCase().charAt(0) === 'i' ? 'income' : 'expense',
         name: String(r[1]).trim(),
         icon: String(r[2] || '').trim(),
-        budget: Number(r[3]) || 0
+        budget: Number(r[3]) || 0,
+        subs: splitSubs_(r[4])
       };
     });
 }
@@ -388,12 +391,33 @@ function readCategories_(ss) {
 function writeCategories_(ss, list) {
   var sh = ss.getSheetByName(T_CAT);
   var rows = Math.max(sh.getMaxRows() - 1, 1);
-  sh.getRange(2, 1, rows, 4).clearContent();
-  if (!list.length) return;
-  if (list.length > rows) sh.insertRowsAfter(sh.getMaxRows(), list.length - rows);
-  sh.getRange(2, 1, list.length, 4).setValues(list.map(function (c) {
-    return [c.type === 'income' ? 'Income' : 'Expense', c.name, c.icon || '', Number(c.budget) ? Number(c.budget) : ''];
-  }));
+  sh.getRange(2, 1, rows, 5).clearContent();
+  if (list.length) {
+    if (list.length > rows) sh.insertRowsAfter(sh.getMaxRows(), list.length - rows);
+    sh.getRange(2, 1, list.length, 5).setValues(list.map(function (c) {
+      return [c.type === 'income' ? 'Income' : 'Expense', c.name, c.icon || '', Number(c.budget) ? Number(c.budget) : '', (c.subs || []).join(', ')];
+    }));
+  }
+  refreshSubList_(ss);
+}
+
+function splitSubs_(v) {
+  return String(v || '').split(',').map(function (x) { return x.trim(); }).filter(function (x) { return x; });
+}
+
+/** Column G of Categories lists every subcategory once; the month tabs use it for their dropdown. */
+function refreshSubList_(ss) {
+  var sh = ss.getSheetByName(T_CAT);
+  if (!sh) return;
+  var seen = {};
+  var out = [];
+  readCategories_(ss).forEach(function (c) {
+    c.subs.forEach(function (x) { if (!seen[x]) { seen[x] = true; out.push([x]); } });
+  });
+  var rows = sh.getMaxRows() - 1;
+  sh.getRange(2, 7, rows, 1).clearContent();
+  if (out.length > rows) sh.insertRowsAfter(sh.getMaxRows(), out.length - rows);
+  if (out.length) sh.getRange(2, 7, out.length, 1).setValues(out);
 }
 
 /* ------------------------------------------------- balances and overview */
@@ -471,6 +495,7 @@ function onEditTrigger(e) {
       bump_('accounts');
       refreshDerived_(ss);
     } else {
+      refreshSubList_(ss);
       bump_('categories');
     }
   });
@@ -539,18 +564,18 @@ function formatMonthTab_(ss, sh, key) {
   sh.getRange(1, 1, 1, NCOL).setBackground(DARK).setFontColor('#ffffff').setFontWeight('bold').setVerticalAlignment('middle');
   sh.setRowHeight(1, 46);
   sh.getRange('A1:B1').merge().setValue(MON_LONG[Number(key.slice(5)) - 1] + ' ' + key.slice(0, 4)).setFontSize(15);
-  sh.getRange('C1').setFormula('="Income  "&TEXT(SUMIFS($E$3:$E,$B$3:$B,"Income"),"#,##0.00")').setFontColor('#6fb1ff');
-  sh.getRange('D1:E1').merge().setFormula('="Expense  "&TEXT(SUMIFS($E$3:$E,$B$3:$B,"Expense"),"#,##0.00")').setFontColor('#ff8a80');
-  sh.getRange('F1').setFormula('="Balance  "&TEXT(SUMIFS($E$3:$E,$B$3:$B,"Income")-SUMIFS($E$3:$E,$B$3:$B,"Expense"),"#,##0.00")');
-  sh.getRange('G1:I1').merge().setValue('Type a new row below. Both phones update by themselves.')
+  sh.getRange('C1:D1').merge().setFormula('="Income  "&TEXT(SUMIFS($F$3:$F,$B$3:$B,"Income"),"#,##0.00")').setFontColor('#6fb1ff');
+  sh.getRange('E1:F1').merge().setFormula('="Expense  "&TEXT(SUMIFS($F$3:$F,$B$3:$B,"Expense"),"#,##0.00")').setFontColor('#ff8a80');
+  sh.getRange('G1').setFormula('="Balance  "&TEXT(SUMIFS($F$3:$F,$B$3:$B,"Income")-SUMIFS($F$3:$F,$B$3:$B,"Expense"),"#,##0.00")');
+  sh.getRange('H1:J1').merge().setValue('Type a new row below. Both phones update by themselves.')
     .setFontWeight('normal').setFontStyle('italic').setFontColor('#b5b6bb').setFontSize(9);
 
   sh.getRange(HEAD_ROW, 1, 1, NCOL)
-    .setValues([['Date', 'Type', 'Category', 'Account', 'Amount', 'Note', 'To account (transfers)', 'Description', 'Added by', 'ID', 'Updated']])
+    .setValues([['Date', 'Type', 'Category', 'Subcategory', 'Account', 'Amount', 'Note', 'To account (transfers)', 'Description', 'Added by', 'ID', 'Updated']])
     .setBackground(MID).setFontColor('#ffffff').setFontWeight('bold');
   sh.setFrozenRows(HEAD_ROW);
 
-  var widths = [140, 100, 150, 150, 110, 260, 170, 220, 100, 120, 120];
+  var widths = [140, 100, 150, 150, 150, 110, 260, 170, 220, 100, 120, 120];
   widths.forEach(function (w, i) { sh.setColumnWidth(i + 1, w); });
 
   var rows = sh.getMaxRows() - HEAD_ROW;
@@ -563,7 +588,9 @@ function formatMonthTab_(ss, sh, key) {
   sh.getRange(FIRST, COL.type, rows, 1).setDataValidation(dv().requireValueInList(['Expense', 'Income', 'Transfer'], true).setAllowInvalid(false).build());
   var cats = ss.getSheetByName(T_CAT).getRange('B2:B');
   var accs = ss.getSheetByName(T_ACC).getRange('B2:B');
+  var subs = ss.getSheetByName(T_CAT).getRange('G2:G');
   sh.getRange(FIRST, COL.cat, rows, 1).setDataValidation(dv().requireValueInRange(cats, true).setAllowInvalid(true).build());
+  sh.getRange(FIRST, COL.sub, rows, 1).setDataValidation(dv().requireValueInRange(subs, true).setAllowInvalid(true).build());
   sh.getRange(FIRST, COL.acc, rows, 1).setDataValidation(dv().requireValueInRange(accs, true).setAllowInvalid(true).build());
   sh.getRange(FIRST, COL.to, rows, 1).setDataValidation(dv().requireValueInRange(accs, true).setAllowInvalid(true).build());
 
@@ -596,12 +623,14 @@ function ensureConfigTabs_(ss) {
   var cat = ss.getSheetByName(T_CAT);
   if (!cat) {
     cat = ss.insertSheet(T_CAT, ss.getSheets().length);
-    cat.getRange(1, 1, 1, 4).setValues([['Type', 'Category', 'Icon', 'Monthly budget']])
+    cat.getRange(1, 1, 1, 7).setValues([['Type', 'Category', 'Icon', 'Monthly budget', 'Subcategories (separate with commas)', '', 'All subcategories (automatic)']])
       .setBackground(DARK).setFontColor('#ffffff').setFontWeight('bold');
     cat.setFrozenRows(1);
-    cat.getRange(2, 1, DEFAULT_CATEGORIES.length, 4).setValues(DEFAULT_CATEGORIES);
-    [110, 200, 70, 150].forEach(function (w, i) { cat.setColumnWidth(i + 1, w); });
-    if (cat.getMaxColumns() > 4) cat.deleteColumns(5, cat.getMaxColumns() - 4);
+    cat.getRange(2, 1, DEFAULT_CATEGORIES.length, 5).setValues(DEFAULT_CATEGORIES);
+    [110, 200, 70, 150, 420, 30, 230].forEach(function (w, i) { cat.setColumnWidth(i + 1, w); });
+    if (cat.getMaxColumns() > 7) cat.deleteColumns(8, cat.getMaxColumns() - 7);
+    cat.getRange('G2:G').setFontColor('#5f6368').setFontStyle('italic');
+    cat.getRange('E2:E').setWrap(true);
     cat.getRange('D2:D').setNumberFormat('#,##0.00');
     cat.getRange('C2:C').setHorizontalAlignment('center');
     cat.getRange('A2:A').setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(['Expense', 'Income'], true).setAllowInvalid(false).build());

@@ -5,3 +5,5 @@ backend/Secret.gs
 backend/.clasp.json
 .clasp.json
 .claude/
+
+private/

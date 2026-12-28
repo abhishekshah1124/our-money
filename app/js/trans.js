@@ -2,7 +2,7 @@
 // plus search and the bookmarks list.
 
 import { $, esc, icon, money, MON, monthLabel, addMonths, addDays, daysInMonth, shortDate, today, weekStartOf, groupBy, sum, niceDate } from './util.js';
-import { S, allTx, txOfMonth, totals, people, setSettings } from './store.js';
+import { S, allTx, txOfMonth, totals, people, setSettings, monthBudget } from './store.js';
 import { ui, defTab, defPage, on, onInput, render, push, sheet, closeSheet, choose, pageBar, toast } from './shell.js';
 import { dayList, totalsStrip, monthGrid, emptyState, txRow } from './parts.js';
 import { net } from './sync.js';
@@ -126,7 +126,7 @@ function summaryView(list) {
   const exp = list.filter((t) => t.type === 'expense');
   const byAcc = [...groupBy(exp, (t) => t.account || 'No account')].map(([name, items]) => [name, sum(items, (t) => t.amount)]).sort((a, b) => b[1] - a[1]);
   const spent = sum(exp, (t) => t.amount);
-  const budget = sum(S.categories.filter((c) => c.type === 'expense'), (c) => c.budget);
+  const budget = monthBudget();
   const prev = totals(monthList(addMonths(ui.month, -1)));
   const diff = spent - prev.exp;
   const pct = budget ? Math.min(100, Math.round((spent / budget) * 100)) : 0;
@@ -191,7 +191,7 @@ function searchResults() {
   const list = allTx().filter((t) => {
     if (search.type && t.type !== search.type) return false;
     if (!q) return true;
-    return [t.note, t.desc, t.category, t.account, t.toAccount, t.by, String(t.amount)].some((v) => String(v || '').toLowerCase().includes(q));
+    return [t.note, t.desc, t.category, t.sub, t.account, t.toAccount, t.by, String(t.amount)].some((v) => String(v || '').toLowerCase().includes(q));
   });
   return totalsStrip(list) + dayList(list.slice(0, 300));
 }
@@ -282,3 +282,19 @@ on({
 onInput({
   searchQ(el) { search.q = el.value; $('#results').innerHTML = searchResults(); },
 });
+
+// Swipe left or right on the Trans. tab to change month (or year on the Monthly view).
+let sx = 0;
+let sy = 0;
+document.addEventListener('touchstart', (e) => { sx = e.touches[0].clientX; sy = e.touches[0].clientY; }, { passive: true });
+document.addEventListener('touchend', (e) => {
+  if (ui.tab !== 'trans' || ui.stack.length || $('#overlay').childElementCount) return;
+  if (!e.target.closest || !e.target.closest('.scroll')) return;
+  const dx = e.changedTouches[0].clientX - sx;
+  const dy = e.changedTouches[0].clientY - sy;
+  if (Math.abs(dx) < 80 || Math.abs(dx) < Math.abs(dy) * 2.5) return;
+  const d = dx < 0 ? 1 : -1;
+  if (ui.sub === 'monthly') ui.year += d;
+  else ui.month = addMonths(ui.month, d);
+  render();
+}, { passive: true });
