@@ -51,7 +51,7 @@ defPage('catList', (p) => {
   return `${pageBar(p.type === 'income' ? 'Income Category Setting' : 'Expenses Category Setting', `<button class="ib" data-act="catNew">${icon('plus')}</button>`)}
     <main class="scroll">${list
       .map(
-        (c, i) => `<div class="lrow"><button class="lmain" data-act="catEdit" data-name="${esc(c.name)}"><b>${c.icon || ''} ${esc(c.name)}</b>${c.budget ? `<i>Budget ${money(c.budget)}</i>` : ''}</button>
+        (c, i) => `<div class="lrow"><button class="lmain" data-act="catEdit" data-name="${esc(c.name)}"><b>${c.icon || ''} ${esc(c.name)}${c.subs && c.subs.length ? `(${c.subs.length})` : ''}</b>${c.subs && c.subs.length ? `<i>${esc(c.subs.join(', '))}</i>` : ''}</button>
           <button class="ib" data-act="catMove" data-i="${i}" data-d="-1" ${i === 0 ? 'disabled' : ''}>${icon('up')}</button>
           <button class="ib" data-act="catMove" data-i="${i}" data-d="1" ${i === list.length - 1 ? 'disabled' : ''}>${icon('down')}</button></div>`
       )
@@ -65,6 +65,9 @@ defPage(
       <label class="frow"><span class="flabel">Name</span><input data-inp="catName" type="text" value="${esc(p.d.name)}" autocomplete="off"></label>
       <label class="frow"><span class="flabel">Icon</span><input data-inp="catIcon" id="caticon" type="text" value="${esc(p.d.icon)}" placeholder="Pick below or type an emoji" autocomplete="off"></label>
       <div class="emoji">${EMOJI.map((e) => `<button data-act="catEmoji" data-e="${e}">${e}</button>`).join('')}</div>
+      <div class="fgap"></div>
+      <p class="hint">Subcategories, one per line (optional).</p>
+      <textarea class="fdesc tall" data-inp="catSubs" rows="6" placeholder="For example:&#10;Eating out&#10;Snacks" autocomplete="off">${esc(p.d.subs)}</textarea>
       <div class="fbtns"><button class="save" data-act="catSave">Save</button></div>
     </main>`,
   { typing: true }
@@ -80,9 +83,10 @@ function withType(type, list) {
 defPage(
   'budget',
   (p) => {
-    if (!p.d) p.d = Object.fromEntries(cats('expense').map((c) => [c.name, c.budget || '']));
+    if (!p.d) { p.d = Object.fromEntries(cats('expense').map((c) => [c.name, c.budget || ''])); p.total = S.settings.totalBudget || ''; }
     return `${pageBar('Budget Setting')}
       <main class="scroll form">
+        <label class="frow"><span class="flabel wide"><b>Total for the month</b></span><input data-inp="budgetTotal" type="text" inputmode="decimal" value="${p.total ?? ''}" placeholder="Sum of categories"></label>
         <p class="hint">Monthly budget for each expense category. Leave a box empty for no budget.</p>
         ${cats('expense')
           .map((c) => `<label class="frow"><span class="flabel wide">${c.icon || ''} ${esc(c.name)}</span><input data-inp="budgetAmt" data-name="${esc(c.name)}" type="text" inputmode="decimal" value="${p.d[c.name] ?? ''}" placeholder="0.00"></label>`)
@@ -143,10 +147,10 @@ on({
 
   catIncome() { push({ page: 'catList', type: 'income', key: 'income' }); },
   catExpense() { push({ page: 'catList', type: 'expense', key: 'expense' }); },
-  catNew() { push({ page: 'catEdit', type: top().type, name: '', d: { name: '', icon: '' } }); },
+  catNew() { push({ page: 'catEdit', type: top().type, name: '', d: { name: '', icon: '', subs: '' } }); },
   catEdit(el) {
     const c = cats(top().type).find((x) => x.name === el.dataset.name);
-    if (c) push({ page: 'catEdit', type: c.type, key: c.name, name: c.name, d: { name: c.name, icon: c.icon || '' } });
+    if (c) push({ page: 'catEdit', type: c.type, key: c.name, name: c.name, d: { name: c.name, icon: c.icon || '', subs: (c.subs || []).join('\n') } });
   },
   catEmoji(el) { top().d.icon = el.dataset.e; $('#caticon').value = el.dataset.e; },
   catSave() {
@@ -156,7 +160,8 @@ on({
     const list = cats(p.type);
     if (list.some((c) => c.name.toLowerCase() === name.toLowerCase() && c.name !== p.name)) return toast('That category already exists');
     const old = list.find((c) => c.name === p.name);
-    const item = { type: p.type, name, icon: p.d.icon.trim(), budget: old ? old.budget : 0 };
+    const subs = [...new Set(p.d.subs.split(/[\n,]/).map((x) => x.trim()).filter(Boolean))];
+    const item = { type: p.type, name, icon: p.d.icon.trim(), budget: old ? old.budget : 0, subs };
     const next = p.name ? list.map((c) => (c.name === p.name ? item : c)) : [...list, item];
     setCategories(withType(p.type, next), p.name ? { type: p.type, from: p.name, to: name } : null);
     syncSoon();
@@ -185,6 +190,8 @@ on({
     const p = top();
     const next = S.categories.map((c) => (c.type === 'expense' ? { ...c, budget: Number(String(p.d[c.name] ?? '').replace(/,/g, '')) || 0 } : c));
     setCategories(next);
+    const total = Number(String(p.total ?? '').replace(/,/g, '')) || 0;
+    if (total !== (Number(S.settings.totalBudget) || 0)) setSettings({ totalBudget: total });
     syncSoon();
     pop();
   },
@@ -220,6 +227,8 @@ on({
 onInput({
   catName(el) { top().d.name = el.value; },
   catIcon(el) { top().d.icon = el.value; },
+  catSubs(el) { top().d.subs = el.value; },
+  budgetTotal(el) { top().total = el.value; },
   budgetAmt(el) { top().d[el.dataset.name] = el.value; },
   curSym(el) { top().d.currency = el.value; },
   connCode(el) { top().code = el.value; },

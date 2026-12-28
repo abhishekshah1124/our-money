@@ -17,9 +17,9 @@ const DEFAULT_CATEGORIES = [
   ['expense', 'Culture', '🖼️'], ['expense', 'Household', '🪑'], ['expense', 'Apparel', '🧥'], ['expense', 'Beauty', '💄'],
   ['expense', 'Health', '🧘'], ['expense', 'Education', '📙'], ['expense', 'Gift', '🎁'], ['expense', 'Other', '📦'],
   ['income', 'Allowance', '🤑'], ['income', 'Salary', '💰'], ['income', 'Petty cash', '💵'], ['income', 'Bonus', '🏅'], ['income', 'Other', '💎'],
-].map(([type, name, icon]) => ({ type, name, icon, budget: 0 }));
+].map(([type, name, icon]) => ({ type, name, icon, budget: 0, subs: [] }));
 
-const DEFAULT_SETTINGS = { currency: 'AED', grouping: 'en-US', weekStart: 0, bookmarks: [] };
+const DEFAULT_SETTINGS = { currency: 'AED', grouping: 'en-US', weekStart: 0, totalBudget: 0, bookmarks: [] };
 
 function fresh() {
   return {
@@ -132,6 +132,7 @@ export function saveTx(tx) {
     date: tx.date,
     type: tx.type,
     category: tx.type === 'transfer' ? '' : tx.category || '',
+    sub: tx.type === 'transfer' ? '' : tx.sub || '',
     account: tx.account || '',
     toAccount: tx.type === 'transfer' ? tx.toAccount || '' : '',
     amount: Math.abs(Number(tx.amount) || 0),
@@ -238,6 +239,12 @@ export function balances(upTo) {
 }
 
 export const cats = (type) => S.categories.filter((c) => c.type === type);
+export const catObj = (type, name) => S.categories.find((x) => x.type === type && x.name === name);
+/** The monthly budget to measure against: the total you set, or the sum of the category budgets. */
+export function monthBudget() {
+  const sum = S.categories.reduce((a, c) => a + (c.type === 'expense' ? Number(c.budget) || 0 : 0), 0);
+  return Number(S.settings.totalBudget) || sum;
+}
 export function catIcon(type, name) {
   const c = S.categories.find((x) => x.type === type && x.name === name);
   return c ? c.icon || '' : '';

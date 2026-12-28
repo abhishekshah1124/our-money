@@ -1,7 +1,7 @@
 // The Stats tab: pie chart by category, budget progress, and totals by note.
 
 import { esc, icon, money, MON, monthLabel, addMonths, addDays, daysInMonth, shortDate, today, weekStartOf, groupBy, sum } from './util.js';
-import { S, txBetween, txOfMonth, catIcon } from './store.js';
+import { S, txBetween, txOfMonth, catIcon, monthBudget } from './store.js';
 import { ui, defTab, defPage, on, render, push, choose, pageBar } from './shell.js';
 import { dayList, emptyState, PALETTE, totalsStrip } from './parts.js';
 import { noteTable } from './trans.js';
@@ -123,7 +123,7 @@ function budgetView(list, r) {
   const key = r.from.slice(0, 7);
   const spentBy = Object.fromEntries(byCategory(list, 'expense').rows.map((x) => [x.name, x.amt]));
   const catsE = S.categories.filter((c) => c.type === 'expense');
-  const total = sum(catsE, (c) => c.budget);
+  const total = monthBudget();
   const spent = sum(Object.values(spentBy));
   const dayPct = key === today().slice(0, 7) ? Math.round((Number(today().slice(8)) / daysInMonth(key)) * 100) : null;
   const bar = (budget, used) => {
@@ -175,8 +175,17 @@ defPage('catDetail', (p) => {
   return `${pageBar(`${catIcon(p.type, p.category)} ${p.category}`)}
     <div class="monthnav static"><span class="mlabel">${esc(p.label)}</span></div>
     ${totalsStrip(list)}
-    <main class="scroll"><svg class="bars" viewBox="0 0 ${W} ${H}" role="img" aria-label="Last six months">${bars}</svg>${dayList(list)}</main>`;
+    <main class="scroll"><svg class="bars" viewBox="0 0 ${W} ${H}" role="img" aria-label="Last six months">${bars}</svg>${subBreakdown(list)}${dayList(list)}</main>`;
 });
+
+function subBreakdown(list) {
+  if (!list.some((t) => t.sub)) return '';
+  const total = sum(list, (t) => t.amount);
+  const rows = [...groupBy(list, (t) => t.sub || '(none)')].map(([name, xs]) => ({ name, amt: sum(xs, (t) => t.amount) })).sort((a, b) => b.amt - a.amt);
+  return `<div class="slist sub">${rows
+    .map((x, i) => `<div class="srow"><span class="pct" style="background:${PALETTE[i % PALETTE.length]}">${total ? Math.round((x.amt / total) * 100) : 0}%</span><span class="sname">${esc(x.name)}</span><b>${money(x.amt)}</b></div>`)
+    .join('')}</div>`;
+}
 
 // ---- actions ------------------------------------------------------------------------------
 
