@@ -1,0 +1,7 @@
+._*
+.DS_Store
+node_modules/
+backend/Secret.gs
+backend/.clasp.json
+.clasp.json
+.claude/
